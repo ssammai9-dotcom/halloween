@@ -1,0 +1,197 @@
+<!doctype html>
+<html lang="ko">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1, user-scalable=no" />
+  <title>AA GYM HALLOWEEN AR 👻</title>
+
+  <!-- A-Frame (WebXR) -->
+  <script src="https://aframe.io/releases/1.5.0/aframe.min.js"></script>
+
+  <style>
+    body { margin:0; font-family: system-ui, -apple-system, Segoe UI, Roboto, Helvetica, Arial, 'Apple SD Gothic Neo', 'Noto Sans KR', sans-serif; }
+    #ui {
+      position: fixed; left: 0; right: 0; bottom: 0; padding: 12px; display: flex; gap: 8px; justify-content: center;
+      pointer-events: none;
+    }
+    .btn {
+      pointer-events: all; padding: 10px 14px; border-radius: 10px; border: 0; font-weight: 700;
+      background: rgba(255,255,255,0.85);
+      box-shadow: 0 4px 14px rgba(0,0,0,0.25);
+    }
+    #hint {
+      position: fixed; left: 50%; transform: translateX(-50%); bottom: 76px; color: #fff; 
+      text-shadow: 0 2px 6px rgba(0,0,0,0.6); font-weight: 700; letter-spacing: 0.2px; background: rgba(0,0,0,0.35); 
+      padding: 6px 10px; border-radius: 8px; font-size: 14px;
+    }
+    #unsupported {
+      padding: 24px; font-size: 18px; line-height: 1.6;
+    }
+    /* Reticle crosshair */
+    #reticleDot {
+      position: fixed; top: 50%; left: 50%; transform: translate(-50%, -50%); width: 12px; height: 12px;
+      border-radius: 50%; background: rgba(255,255,255,0.9); box-shadow: 0 0 10px rgba(0,0,0,0.5);
+      display: none;
+    }
+  </style>
+</head>
+<body>
+  <div id="unsupported" hidden>
+    <h2>AR을 지원하지 않는 브라우저입니다</h2>
+    <p>Chrome(Android) 또는 iOS 17 이상 Safari에서 열어주세요.<br/>
+    또는 WebXR을 지원하는 다른 브라우저를 사용해 주세요.</p>
+  </div>
+
+  <div id="reticleDot"></div>
+
+  <div id="ui" hidden>
+    <button id="placeBtn" class="btn">👻 탭해서 유령 놓기</button>
+    <button id="removeBtn" class="btn">지우기</button>
+  </div>
+  <div id="hint" hidden>바닥/탁자 등 평면을 비추고 탭하세요</div>
+
+  <!-- AR Scene -->
+  <a-scene
+    renderer="antialias: true; colorManagement: true"
+    xr-mode-ui="enabled: true"
+    webxr="mode: ar; optionalFeatures: hit-test, dom-overlay; overlayElement: #ui"
+    vr-mode-ui="enabled: false"
+    embedded
+  >
+    <!-- Light -->
+    <a-entity light="type: hemisphere; intensity: 1.1"></a-entity>
+    <a-entity light="type: directional; intensity: 0.9" position="0 1 0"></a-entity>
+
+    <!-- Camera -->
+    <a-entity id="camera" camera look-controls></a-entity>
+
+    <!-- Ghost group; initially not placed -->
+    <a-entity id="ghost" visible="false" position="0 0 -0.5">
+      <!-- Body: sphere -->
+      <a-sphere radius="0.18" color="#FFFFFF" position="0 0.25 0" opacity="0.97"></a-sphere>
+      <!-- Tail: wavy skirt using 3 cylinders as a simple effect -->
+      <a-cylinder radius="0.16" height="0.06" color="#FFFFFF" position="0 0.08 0" opacity="0.95"></a-cylinder>
+      <a-cylinder radius="0.13" height="0.05" color="#FFFFFF" position="0 0.03 0" opacity="0.93"></a-cylinder>
+      <a-cylinder radius="0.09" height="0.04" color="#FFFFFF" position="0 -0.01 0" opacity="0.90"></a-cylinder>
+      <!-- Eyes -->
+      <a-sphere radius="0.025" color="#111111" position="-0.055 0.29 0.15"></a-sphere>
+      <a-sphere radius="0.025" color="#111111" position="0.055 0.29 0.15"></a-sphere>
+      <!-- Mouth -->
+      <a-cylinder radius="0.028" height="0.02" color="#111111" position="0 0.245 0.16" rotation="90 0 0"></a-cylinder>
+      <!-- Barbell (halloween pumpkin plates) -->
+      <a-cylinder radius="0.015" height="0.5" color="#444444" position="0 0.12 0" rotation="0 0 90"></a-cylinder>
+      <a-torus radius="0.07" radius-tubular="0.02" color="#FF8C00" position="-0.25 0.12 0"></a-torus>
+      <a-torus radius="0.07" radius-tubular="0.02" color="#FF8C00" position="0.25 0.12 0"></a-torus>
+
+      <!-- Floating animation -->
+      <a-animation attribute="position" dur="1800" direction="alternate" repeat="indefinite" to="0 0.04 0"></a-animation>
+      <a-animation attribute="rotation" dur="2600" direction="alternate" repeat="indefinite" to="0 10 0"></a-animation>
+    </a-entity>
+
+    <!-- Reticle (invisible entity used for placement) -->
+    <a-entity id="reticle" visible="false"></a-entity>
+  </a-scene>
+
+  <script>
+    const scene = document.querySelector('a-scene');
+    const reticle = document.getElementById('reticle');
+    const reticleDot = document.getElementById('reticleDot');
+    const ghost = document.getElementById('ghost');
+    const placeBtn = document.getElementById('placeBtn');
+    const removeBtn = document.getElementById('removeBtn');
+    const ui = document.getElementById('ui');
+    const hint = document.getElementById('hint');
+    const unsupported = document.getElementById('unsupported');
+
+    let xrHitTestSource = null;
+    let viewerSpace = null;
+    let refSpace = null;
+    let placed = false;
+
+    // WebXR support check
+    if (!navigator.xr) {
+      unsupported.hidden = false;
+    }
+
+    scene.addEventListener('enter-vr', async () => {
+      if (scene.is('ar-mode')) {
+        ui.hidden = false;
+        hint.hidden = false;
+        reticleDot.style.display = 'block';
+        try {
+          const xrSession = scene.renderer.xr.getSession();
+          refSpace = await xrSession.requestReferenceSpace('local');
+          viewerSpace = await xrSession.requestReferenceSpace('viewer');
+          const hitTestSource = await xrSession.requestHitTestSource({ space: viewerSpace });
+          xrHitTestSource = hitTestSource;
+
+          xrSession.addEventListener('end', () => {
+            xrHitTestSource = null;
+            viewerSpace = null;
+            refSpace = null;
+            placed = false;
+            ghost.setAttribute('visible', 'false');
+          });
+
+          scene.renderer.xr.addEventListener('sessionend', () => {
+            ui.hidden = true;
+            hint.hidden = true;
+            reticleDot.style.display = 'none';
+          });
+
+          scene.renderer.xr.addEventListener('sessionstart', () => {});
+
+          // Per-frame hit test
+          scene.renderer.setAnimationLoop((time, frame) => {
+            if (!frame || !xrHitTestSource) return;
+            const hitTestResults = frame.getHitTestResults(xrHitTestSource);
+            if (hitTestResults.length > 0) {
+              const pose = hitTestResults[0].getPose(refSpace);
+              reticle.object3D.position.set(pose.transform.position.x, pose.transform.position.y, pose.transform.position.z);
+              reticle.object3D.quaternion.set(
+                pose.transform.orientation.x,
+                pose.transform.orientation.y,
+                pose.transform.orientation.z,
+                pose.transform.orientation.w
+              );
+              reticle.setAttribute('visible', true);
+              hint.textContent = placed ? "움직이려면 다시 탭하여 새 위치에 놓기" : "바닥을 인식했어요! 탭해서 유령을 놓으세요";
+            } else {
+              reticle.setAttribute('visible', false);
+              hint.textContent = "바닥/탁자 등 평평한 곳을 비추세요";
+            }
+          });
+
+        } catch (e) {
+          console.error(e);
+          unsupported.hidden = false;
+        }
+      }
+    });
+
+    // Place/move ghost on tap (anywhere)
+    function placeGhost() {
+      if (!reticle.getAttribute('visible')) return;
+      const pos = reticle.getAttribute('position');
+      const rot = reticle.getAttribute('rotation');
+      ghost.setAttribute('position', `${pos.x} ${pos.y + 0.02} ${pos.z}`);
+      ghost.setAttribute('rotation', `0 ${rot.y} 0`);
+      ghost.setAttribute('visible', 'true');
+      placed = true;
+    }
+
+    // Button + screen tap handlers
+    placeBtn.addEventListener('click', placeGhost);
+    document.body.addEventListener('click', (ev) => {
+      // prevent spamming UI buttons
+      if (ev.target.classList && ev.target.classList.contains('btn')) return;
+      placeGhost();
+    });
+
+    removeBtn.addEventListener('click', () => {
+      ghost.setAttribute('visible', 'false');
+      placed = false;
+    });
+  </script>
+</body>
+</html>
