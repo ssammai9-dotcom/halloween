@@ -3,21 +3,42 @@
 <head>
   <meta charset="utf-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1, user-scalable=no" />
-  <title>AA GYM HALLOWEEN (Marker AR)</title>
+  <title>AA GYM HALLOWEEN (Marker AR) – 권한요청 강화</title>
 
   <!-- MindAR + A-Frame (CDN) -->
   <script src="https://cdn.jsdelivr.net/npm/mind-ar@1.2.5/dist/mindar-image-aframe.prod.js"></script>
   <script src="https://aframe.io/releases/1.5.0/aframe.min.js"></script>
 
   <style>
-    body { margin:0; font-family: -apple-system, system-ui, Segoe UI, Roboto, Helvetica, Arial, 'Apple SD Gothic Neo', 'Noto Sans KR', sans-serif; }
-    #ui { position: fixed; left:0; right:0; bottom: 0; padding: 12px; display:flex; gap:8px; justify-content:center; }
-    .pill { padding:10px 14px; border:0; border-radius:999px; font-weight:700; background: rgba(255,255,255,0.9); }
-    #hint { position: fixed; left:50%; transform: translateX(-50%); bottom: 76px; padding:6px 10px; font-weight:700; background: rgba(0,0,0,0.35); color:#fff; border-radius:8px; }
+    html, body { margin:0; height:100%; }
+    body { font-family: -apple-system, system-ui, Segoe UI, Roboto, Helvetica, Arial, 'Apple SD Gothic Neo', 'Noto Sans KR', sans-serif; }
+    #gate {
+      position: fixed; inset: 0; display: flex; flex-direction: column; align-items: center; justify-content: center;
+      background: #0e0e0f; color: #fff; z-index: 9999; padding: 24px; text-align: center;
+    }
+    #gate h1 { margin: 0 0 10px; font-size: 22px; }
+    #gate p { margin: 6px 0; opacity: .9; }
+    #gate button {
+      margin-top: 14px; padding: 12px 16px; border: 0; border-radius: 12px; font-weight: 800; font-size: 16px;
+      background: #ffffff; color: #111; box-shadow: 0 6px 18px rgba(0,0,0,.35);
+    }
+    #hint {
+      position: fixed; left: 50%; transform: translateX(-50%); bottom: 20px; padding: 8px 12px;
+      background: rgba(0,0,0,.5); color: #fff; border-radius: 10px; font-weight: 700; z-index: 10;
+    }
   </style>
 </head>
 <body>
-  <div id="hint">표시된 마커 이미지를 화면에 비추면 👻 유령이 올라옵니다</div>
+  <!-- 권한 유도 게이트 -->
+  <div id="gate">
+    <h1>카메라 권한이 필요합니다</h1>
+    <p>아래 버튼을 눌러 카메라 접근을 허용해 주세요.</p>
+    <p style="font-size:13px; opacity:.8;">iPhone은 Safari에서 여세요. (카톡/네이버 인앱은 불가)</p>
+    <button id="grantBtn">카메라 켜기</button>
+    <p id="err" style="color:#ffb3b3; display:none; max-width:460px;"></p>
+  </div>
+
+  <div id="hint" hidden>포스터(마커 이미지를) 화면에 비추면 👻 유령이 올라옵니다</div>
 
   <a-scene
     mindar-image="imageTargetSrc: https://raw.githubusercontent.com/hiukim/mind-ar-js/master/examples/image-tracking/assets/card-example/card.mind;"
@@ -26,16 +47,10 @@
     vr-mode-ui="enabled: false"
     device-orientation-permission-ui="enabled: true"
   >
-    <a-assets>
-      <!-- (optional) Placeholders -->
-    </a-assets>
-
-    <!-- Camera required by MindAR -->
+    <a-assets></a-assets>
     <a-camera position="0 0 0" look-controls="enabled: false"></a-camera>
 
-    <!-- Trackable image anchor (index 0 is the first target in .mind) -->
     <a-entity mindar-image-target="targetIndex: 0">
-      <!-- Ghost built with primitives -->
       <a-entity id="ghost" position="0 0 0" scale="1 1 1">
         <a-sphere radius="0.18" color="#FFFFFF" position="0 0.25 0" opacity="0.97"></a-sphere>
         <a-cylinder radius="0.16" height="0.06" color="#FFFFFF" position="0 0.08 0" opacity="0.95"></a-cylinder>
@@ -47,7 +62,6 @@
         <a-cylinder radius="0.015" height="0.5" color="#444444" position="0 0.12 0" rotation="0 0 90"></a-cylinder>
         <a-torus radius="0.07" radius-tubular="0.02" color="#FF8C00" position="-0.25 0.12 0"></a-torus>
         <a-torus radius="0.07" radius-tubular="0.02" color="#FF8C00" position="0.25 0.12 0"></a-torus>
-
         <a-animation attribute="position" dur="1800" direction="alternate" repeat="indefinite" to="0 0.04 0"></a-animation>
         <a-animation attribute="rotation" dur="2600" direction="alternate" repeat="indefinite" to="0 10 0"></a-animation>
       </a-entity>
@@ -56,5 +70,29 @@
     <a-entity light="type: hemisphere; intensity: 1.1"></a-entity>
     <a-entity light="type: directional; intensity: 0.9" position="0 1 0"></a-entity>
   </a-scene>
+
+  <script>
+    const gate = document.getElementById('gate');
+    const hint = document.getElementById('hint');
+    const err = document.getElementById('err');
+    const btn = document.getElementById('grantBtn');
+
+    async function requestCamera() {
+      err.style.display = 'none';
+      try {
+        // iOS Safari에서 사용자 제스처로 getUserMedia를 먼저 요청해 권한 팝업을 강제로 띄움
+        const stream = await navigator.mediaDevices.getUserMedia({ video: { facingMode: 'environment' } });
+        // 곧바로 중지해 MindAR에 권한을 넘김
+        stream.getTracks().forEach(t => t.stop());
+        gate.style.display = 'none';
+        hint.hidden = false;
+      } catch (e) {
+        err.textContent = '카메라 권한을 허용해야 합니다. 설정 > Safari > 카메라 > 허용으로 변경 후 다시 시도해 주세요.';
+        err.style.display = 'block';
+      }
+    }
+
+    btn.addEventListener('click', requestCamera);
+  </script>
 </body>
 </html>
